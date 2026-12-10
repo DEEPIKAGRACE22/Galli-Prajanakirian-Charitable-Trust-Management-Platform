@@ -44,10 +44,13 @@ function errorHandler(err, req, res, next) {
         );
     }
 
-    console.error(
-        'Server error:',
-        err.code || err.name || 'UNKNOWN_ERROR'
-    );
+   if (process.env.NODE_ENV === 'development') {
+    console.error('Error name:', error.name);
+    console.error('Error message:', error.message);
+    console.error('Error code:', error.code);
+} else {
+    console.error('Server error:', error.code || error.name);
+}
 
     return errorResponse(
         res,

@@ -16,17 +16,26 @@ const {
     errorHandler
 } = require('./middleware/error.middleware');
 
+// Import authentication routes
+const authRoutes = require('./modules/auth/auth.routes');
+
 const app = express();
 
-// Security middleware
+// ========================================
+// SECURITY MIDDLEWARE
+// ========================================
+
 app.disable('x-powered-by');
 
 app.use(helmet());
 
-// Frontend connection
+// ========================================
+// CORS CONFIGURATION
+// ========================================
+
 app.use(cors({
-    origin: process.env.FRONTEND_URL
-        || 'http://localhost:4200',
+    origin: process.env.FRONTEND_URL || 'http://localhost:4200',
+
     methods: [
         'GET',
         'POST',
@@ -35,13 +44,17 @@ app.use(cors({
         'DELETE',
         'OPTIONS'
     ],
+
     allowedHeaders: [
         'Content-Type',
         'Authorization'
     ]
 }));
 
-// Request body parsing
+// ========================================
+// REQUEST BODY PARSING
+// ========================================
+
 app.use(express.json({
     limit: '100kb'
 }));
@@ -51,7 +64,10 @@ app.use(express.urlencoded({
     limit: '100kb'
 }));
 
-// Welcome endpoint
+// ========================================
+// WELCOME API
+// ========================================
+
 app.get('/', (req, res) => {
 
     return successResponse(
@@ -65,7 +81,10 @@ app.get('/', (req, res) => {
     );
 });
 
-// Health check endpoint
+// ========================================
+// HEALTH CHECK API
+// ========================================
+
 app.get('/api/health', async (req, res) => {
 
     try {
@@ -93,17 +112,36 @@ app.get('/api/health', async (req, res) => {
     }
 });
 
-// Authentication routes
+// ========================================
+// AUTHENTICATION ROUTES
+// ========================================
+
+app.use('/api/auth', authRoutes);
+
+// ========================================
+// FUTURE MODULE ROUTES
+// ========================================
+
 // Donor management routes
 // Donor group routes
 // Campaign management routes
-// WhatsApp and template routes
+// Message template routes
+// WhatsApp communication routes
 // Scheduler routes
 // Communication history routes
 // Analytics routes
+// Public campaign routes
 
-// Error handling
+// ========================================
+// ERROR HANDLING
+// ========================================
+
 app.use(notFoundHandler);
+
 app.use(errorHandler);
+
+// ========================================
+// EXPORT EXPRESS APPLICATION
+// ========================================
 
 module.exports = app;
