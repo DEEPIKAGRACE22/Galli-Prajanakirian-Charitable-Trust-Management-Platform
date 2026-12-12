@@ -16,25 +16,26 @@ const {
     errorHandler
 } = require('./middleware/error.middleware');
 
-// Import authentication routes
+// ========================================
+// ROUTE IMPORTS
+// ========================================
+
 const authRoutes = require('./modules/auth/auth.routes');
+const donorRoutes = require('./modules/donors/donor.routes');
 
 const app = express();
 
-// ========================================
-// SECURITY MIDDLEWARE
-// ========================================
-
 app.disable('x-powered-by');
+
+// ========================================
+// MIDDLEWARE
+// ========================================
 
 app.use(helmet());
 
-// ========================================
-// CORS CONFIGURATION
-// ========================================
-
 app.use(cors({
-    origin: process.env.FRONTEND_URL || 'http://localhost:4200',
+    origin: process.env.FRONTEND_URL ||
+        'http://localhost:4200',
 
     methods: [
         'GET',
@@ -51,10 +52,6 @@ app.use(cors({
     ]
 }));
 
-// ========================================
-// REQUEST BODY PARSING
-// ========================================
-
 app.use(express.json({
     limit: '100kb'
 }));
@@ -65,7 +62,7 @@ app.use(express.urlencoded({
 }));
 
 // ========================================
-// WELCOME API
+// ROOT API
 // ========================================
 
 app.get('/', (req, res) => {
@@ -113,35 +110,27 @@ app.get('/api/health', async (req, res) => {
 });
 
 // ========================================
-// AUTHENTICATION ROUTES
+// MODULE ROUTES
 // ========================================
 
 app.use('/api/auth', authRoutes);
 
-// ========================================
-// FUTURE MODULE ROUTES
-// ========================================
+app.use('/api/donors', donorRoutes);
 
-// Donor management routes
-// Donor group routes
-// Campaign management routes
-// Message template routes
-// WhatsApp communication routes
-// Scheduler routes
-// Communication history routes
-// Analytics routes
-// Public campaign routes
+// Future modules:
+// Groups
+// Campaigns
+// Templates
+// WhatsApp
+// Scheduler
+// Communication History
+// Analytics
 
 // ========================================
 // ERROR HANDLING
 // ========================================
 
 app.use(notFoundHandler);
-
 app.use(errorHandler);
-
-// ========================================
-// EXPORT EXPRESS APPLICATION
-// ========================================
 
 module.exports = app;
