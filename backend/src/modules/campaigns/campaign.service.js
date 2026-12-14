@@ -1,8 +1,8 @@
 const { pool } = require('../../config/database');
 
-// ========================================
-// CAMPAIGN DATABASE FIELDS
-// ========================================
+const {
+    isApprovedDonationUrl
+} = require('../../utils/donation-url');
 
 const CAMPAIGN_FIELDS = `
     campaign_id,
@@ -18,10 +18,6 @@ const CAMPAIGN_FIELDS = `
     updated_at
 `;
 
-// ========================================
-// CAMPAIGN STATUS TRANSITIONS
-// ========================================
-
 const STATUS_TRANSITIONS = {
     DRAFT: ['ACTIVE', 'CANCELLED'],
     ACTIVE: ['COMPLETED', 'CANCELLED'],
@@ -29,102 +25,104 @@ const STATUS_TRANSITIONS = {
     CANCELLED: []
 };
 
-// ========================================
-// HELPER FUNCTIONS
-// ========================================
+
+// Create custom service error
 
 function createError(code, message) {
-
     const error = new Error(message);
-
     error.code = code;
-
     return error;
-
 }
 
-function formatTimestamp(value) {
 
-    if (!value) {
-        return null;
-    }
+// Format timestamps
+
+function formatTimestamp(value) {
+    if (!value) return null;
 
     if (value instanceof Date) {
         return value.toISOString();
     }
 
     return new Date(
-        value.replace(' ', 'T') + 'Z'
+        String(value).replace(' ', 'T') + 'Z'
     ).toISOString();
-
 }
 
+
+// Format dates
+
 function formatDate(value) {
+    if (!value) return null;
 
     if (value instanceof Date) {
         return value.toISOString().slice(0, 10);
     }
 
     return String(value).slice(0, 10);
-
 }
+
+
+// Format campaign response
 
 function formatCampaign(campaign) {
-
-    if (!campaign) {
-        return null;
-    }
+    if (!campaign) return null;
 
     return {
-
         ...campaign,
-
         start_date: formatDate(campaign.start_date),
-
         end_date: formatDate(campaign.end_date),
-
         created_at: formatTimestamp(campaign.created_at),
-
         updated_at: formatTimestamp(campaign.updated_at)
-
     };
-
 }
 
-function getCurrentDate() {
 
+// Get current date in Indian Standard Time
+
+function getCurrentDate() {
     return new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Asia/Kolkata',
         year: 'numeric',
         month: '2-digit',
         day: '2-digit'
     }).format(new Date());
-
 }
+
+
+// Escape SQL LIKE special characters
 
 function escapeLike(value) {
-
-    return value.replace(/[!%_]/g, char => '!' + char);
-
+    return value.replace(/[!%_]/g, char => `!${char}`);
 }
 
-// ========================================
-// CREATE CAMPAIGN
-// ========================================
+
+// Validate approved donation URL
+
+function validateDonationUrl(url) {
+    if (!isApprovedDonationUrl(url)) {
+        throw createError(
+            'UNAPPROVED_DONATION_URL',
+            'Campaign contains an unapproved donation URL'
+        );
+    }
+}
+
+
+// Create campaign
 
 async function createCampaign(data, adminId) {
 
     if (data.end_date < data.start_date) {
-
         throw createError(
             'INVALID_DATE_RANGE',
             'End date cannot be earlier than start date'
         );
-
     }
 
-    const [result] = await pool.execute(
+    validateDonationUrl(data.donation_info_url);
 
+    const [result] = await pool.execute(
         `INSERT INTO campaigns (
             title,
             description,
@@ -136,167 +134,117 @@ async function createCampaign(data, adminId) {
             created_by
         )
         VALUES (?, ?, ?, ?, ?, 'DRAFT', ?, ?)`,
-
         [
             data.title,
             data.description ?? null,
-            data.campaign_type ?? 'GENERAL_SUPPORT',
+            data.campaign_type || 'GENERAL_SUPPORT',
             data.start_date,
             data.end_date,
             data.donation_info_url ?? null,
             adminId
         ]
-
     );
 
     return getCampaignById(result.insertId);
-
 }
 
-// ========================================
-// GET CAMPAIGN BY ID
-// ========================================
+
+// Get campaign by ID
 
 async function getCampaignById(campaignId) {
 
     const [rows] = await pool.execute(
-
         `SELECT ${CAMPAIGN_FIELDS}
          FROM campaigns
          WHERE campaign_id = ?
          LIMIT 1`,
-
         [campaignId]
-
     );
 
-    return formatCampaign(rows[0]);
-
+    return rows.length
+        ? formatCampaign(rows[0])
+        : null;
 }
 
-// ========================================
-// GET ALL CAMPAIGNS
-// ========================================
+
+// Get all campaigns with filters and pagination
 
 async function getAllCampaigns(filters = {}) {
 
     const conditions = [];
-    const values = [];
+    const params = [];
 
-    const page = filters.page ?? 1;
-    const limit = filters.limit ?? 20;
-
+    const page = filters.page || 1;
+    const limit = filters.limit || 20;
     const offset = (page - 1) * limit;
-
-    // Search by title or description
 
     if (filters.search) {
 
-        const searchValue =
-            '%' + escapeLike(filters.search) + '%';
+        const search = `%${escapeLike(filters.search)}%`;
 
         conditions.push(
             `(title LIKE ? ESCAPE '!'
               OR description LIKE ? ESCAPE '!')`
         );
 
-        values.push(searchValue, searchValue);
-
+        params.push(search, search);
     }
-
-    // Filter by campaign type
 
     if (filters.campaign_type) {
-
         conditions.push('campaign_type = ?');
-
-        values.push(filters.campaign_type);
-
+        params.push(filters.campaign_type);
     }
-
-    // Filter by campaign status
 
     if (filters.status) {
-
         conditions.push('status = ?');
-
-        values.push(filters.status);
-
+        params.push(filters.status);
     }
 
-    // Filter campaigns overlapping a date range
-
     if (filters.start_date) {
-
         conditions.push('end_date >= ?');
-
-        values.push(filters.start_date);
-
+        params.push(filters.start_date);
     }
 
     if (filters.end_date) {
-
         conditions.push('start_date <= ?');
-
-        values.push(filters.end_date);
-
+        params.push(filters.end_date);
     }
 
-    const whereClause = conditions.length > 0
-        ? 'WHERE ' + conditions.join(' AND ')
+    const whereClause = conditions.length
+        ? `WHERE ${conditions.join(' AND ')}`
         : '';
 
-    // Count matching campaigns
-
     const [countRows] = await pool.execute(
-
         `SELECT COUNT(*) AS total
          FROM campaigns
          ${whereClause}`,
-
-        values
-
+        params
     );
 
     const total = Number(countRows[0].total);
 
-    // Retrieve paginated campaigns
-
     const [rows] = await pool.execute(
-
         `SELECT ${CAMPAIGN_FIELDS}
          FROM campaigns
          ${whereClause}
          ORDER BY campaign_id DESC
          LIMIT ? OFFSET ?`,
-
-        [...values, limit, offset]
-
+        [...params, limit, offset]
     );
 
     return {
-
         items: rows.map(formatCampaign),
-
         pagination: {
-
             page,
-
             limit,
-
             total,
-
             total_pages: Math.ceil(total / limit)
-
         }
-
     };
-
 }
 
-// ========================================
-// UPDATE CAMPAIGN DETAILS
-// ========================================
+
+// Update campaign details
 
 async function updateCampaign(campaignId, data) {
 
@@ -307,87 +255,94 @@ async function updateCampaign(campaignId, data) {
         await connection.beginTransaction();
 
         const [rows] = await connection.execute(
-
             `SELECT ${CAMPAIGN_FIELDS}
              FROM campaigns
              WHERE campaign_id = ?
              FOR UPDATE`,
-
             [campaignId]
-
         );
 
         if (rows.length === 0) {
-
             await connection.rollback();
-
             return null;
-
         }
 
-        const existing = formatCampaign(rows[0]);
-
-        // Prevent editing closed campaigns
+        const campaign = rows[0];
 
         if (
-            existing.status === 'COMPLETED' ||
-            existing.status === 'CANCELLED'
+            campaign.status === 'COMPLETED' ||
+            campaign.status === 'CANCELLED'
         ) {
-
             throw createError(
                 'CAMPAIGN_NOT_EDITABLE',
                 'Completed or cancelled campaigns cannot be edited'
             );
-
         }
 
-        // Validate dates against existing values
-
         const startDate =
-            data.start_date ?? existing.start_date;
+            data.start_date ??
+            formatDate(campaign.start_date);
 
         const endDate =
-            data.end_date ?? existing.end_date;
+            data.end_date ??
+            formatDate(campaign.end_date);
 
         if (endDate < startDate) {
-
             throw createError(
                 'INVALID_DATE_RANGE',
                 'End date cannot be earlier than start date'
             );
-
         }
 
-        // Protect active campaign dates
+        if (campaign.status === 'ACTIVE') {
+
+            const today = getCurrentDate();
+
+            if (today < startDate || today > endDate) {
+                throw createError(
+                    'INVALID_ACTIVE_CAMPAIGN_DATES',
+                    'Active campaign dates must include the current date'
+                );
+            }
+        }
+
+        // Validate new donation URL if supplied
 
         if (
-            existing.status === 'ACTIVE' &&
-            (
-                startDate > getCurrentDate() ||
-                endDate < getCurrentDate()
+            Object.prototype.hasOwnProperty.call(
+                data,
+                'donation_info_url'
             )
         ) {
+            validateDonationUrl(data.donation_info_url);
+        }
 
-            throw createError(
-                'INVALID_ACTIVE_CAMPAIGN_DATES',
-                'Active campaign dates must include the current date'
-            );
+        // Ensure active campaigns retain approved links
 
+        if (campaign.status === 'ACTIVE') {
+
+            const effectiveUrl =
+                Object.prototype.hasOwnProperty.call(
+                    data,
+                    'donation_info_url'
+                )
+                    ? data.donation_info_url
+                    : campaign.donation_info_url;
+
+            validateDonationUrl(effectiveUrl);
         }
 
         const allowedFields = [
-
             'title',
             'description',
             'campaign_type',
             'start_date',
             'end_date',
             'donation_info_url'
-
         ];
 
         const updates = [];
-        const values = [];
+        const params = [];
 
         for (const field of allowedFields) {
 
@@ -398,75 +353,53 @@ async function updateCampaign(campaignId, data) {
                 ) &&
                 data[field] !== undefined
             ) {
-
                 updates.push(`${field} = ?`);
-
-                values.push(data[field]);
-
+                params.push(data[field]);
             }
-
         }
 
         if (updates.length === 0) {
-
             throw createError(
                 'EMPTY_UPDATE',
                 'Provide at least one field to update'
             );
-
         }
 
-        values.push(campaignId);
+        params.push(campaignId);
 
         await connection.execute(
-
             `UPDATE campaigns
              SET ${updates.join(', ')}
              WHERE campaign_id = ?`,
-
-            values
-
+            params
         );
 
         const [updatedRows] = await connection.execute(
-
             `SELECT ${CAMPAIGN_FIELDS}
              FROM campaigns
              WHERE campaign_id = ?`,
-
             [campaignId]
-
         );
-
-        const updatedCampaign =
-            formatCampaign(updatedRows[0]);
 
         await connection.commit();
 
-        return updatedCampaign;
+        return formatCampaign(updatedRows[0]);
 
     } catch (error) {
 
         await connection.rollback();
-
         throw error;
 
     } finally {
 
         connection.release();
-
     }
-
 }
 
-// ========================================
-// UPDATE CAMPAIGN STATUS
-// ========================================
 
-async function updateCampaignStatus(
-    campaignId,
-    newStatus
-) {
+// Update campaign lifecycle status
+
+async function updateCampaignStatus(campaignId, status) {
 
     const connection = await pool.getConnection();
 
@@ -475,148 +408,123 @@ async function updateCampaignStatus(
         await connection.beginTransaction();
 
         const [rows] = await connection.execute(
-
             `SELECT ${CAMPAIGN_FIELDS}
              FROM campaigns
              WHERE campaign_id = ?
              FOR UPDATE`,
-
             [campaignId]
-
         );
 
         if (rows.length === 0) {
-
             await connection.rollback();
-
             return null;
-
         }
 
-        const campaign = formatCampaign(rows[0]);
+        const campaign = rows[0];
 
         const currentStatus = campaign.status;
-
-        // Reject unknown statuses
 
         if (
             !Object.prototype.hasOwnProperty.call(
                 STATUS_TRANSITIONS,
-                newStatus
+                status
             )
         ) {
-
             throw createError(
                 'INVALID_CAMPAIGN_STATUS',
                 'Invalid campaign status'
             );
-
         }
 
-        // Repeated status requests are safe
+        // Security: verify donation URL before activation
+        // Also check repeated ACTIVE requests
 
-        if (currentStatus === newStatus) {
+        if (status === 'ACTIVE') {
+            validateDonationUrl(campaign.donation_info_url);
+        }
+
+        // Allow repeated requests for the same status
+
+        if (currentStatus === status) {
 
             await connection.commit();
 
-            return campaign;
-
+            return formatCampaign(campaign);
         }
-
-        // Validate status transition
 
         const allowedTransitions =
             STATUS_TRANSITIONS[currentStatus] || [];
 
-        if (!allowedTransitions.includes(newStatus)) {
-
+        if (!allowedTransitions.includes(status)) {
             throw createError(
-
                 'INVALID_STATUS_TRANSITION',
-
-                `Campaign cannot change from ${currentStatus} to ${newStatus}`
-
+                `Cannot change campaign status from ${currentStatus} to ${status}`
             );
-
         }
 
-        // Activation date validation
+        // Validate campaign dates before activation
 
-        if (newStatus === 'ACTIVE') {
+        if (status === 'ACTIVE') {
 
             const today = getCurrentDate();
 
-            if (today < campaign.start_date) {
+            const startDate =
+                formatDate(campaign.start_date);
 
+            const endDate =
+                formatDate(campaign.end_date);
+
+            if (today < startDate) {
                 throw createError(
                     'CAMPAIGN_NOT_STARTED',
-                    'Campaign start date has not arrived'
+                    'Campaign cannot be activated before its start date'
                 );
-
             }
 
-            if (today > campaign.end_date) {
-
+            if (today > endDate) {
                 throw createError(
                     'CAMPAIGN_EXPIRED',
-                    'Expired campaigns cannot be activated'
+                    'Expired campaign cannot be activated'
                 );
-
             }
-
         }
 
         await connection.execute(
-
             `UPDATE campaigns
              SET status = ?
              WHERE campaign_id = ?`,
-
-            [newStatus, campaignId]
-
+            [status, campaignId]
         );
 
         const [updatedRows] = await connection.execute(
-
             `SELECT ${CAMPAIGN_FIELDS}
              FROM campaigns
              WHERE campaign_id = ?`,
-
             [campaignId]
-
         );
-
-        const updatedCampaign =
-            formatCampaign(updatedRows[0]);
 
         await connection.commit();
 
-        return updatedCampaign;
+        return formatCampaign(updatedRows[0]);
 
     } catch (error) {
 
         await connection.rollback();
-
         throw error;
 
     } finally {
 
         connection.release();
-
     }
-
 }
 
-// ========================================
-// EXPORT CAMPAIGN SERVICE
-// ========================================
+
+// Export campaign services
 
 module.exports = {
-
     createCampaign,
     getCampaignById,
     getAllCampaigns,
     updateCampaign,
     updateCampaignStatus
-
 };

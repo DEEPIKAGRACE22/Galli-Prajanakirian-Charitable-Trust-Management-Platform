@@ -1,108 +1,144 @@
 const jwt = require('jsonwebtoken');
 
-const {
-    pool
-} = require('../config/database');
+const { pool } = require('../config/database');
+
+const { errorResponse } = require('../utils/response');
 
 const {
-    errorResponse
-} = require('../utils/response');
+    isTokenRevoked
+} = require('../modules/auth/token.service');
 
-// ========================================
-// JWT AUTHENTICATION
-// ========================================
+
+// Authentication middleware
 
 async function authenticate(req, res, next) {
 
-    const authorization = req.headers.authorization;
-
-    if (
-        !authorization ||
-        !authorization.startsWith('Bearer ')
-    ) {
-        return errorResponse(
-            res,
-            'Authentication token is required',
-            'UNAUTHORIZED',
-            401
-        );
-    }
-
-    const token = authorization.substring(7).trim();
-
-    if (!token) {
-        return errorResponse(
-            res,
-            'Authentication token is required',
-            'UNAUTHORIZED',
-            401
-        );
-    }
-
-    let decoded;
-
     try {
 
-        decoded = jwt.verify(
-            token,
-            process.env.JWT_SECRET,
-            {
-                algorithms: ['HS256'],
-                issuer: 'donorconnect',
-                audience: 'donorconnect-admin'
-            }
-        );
+        const authorization = req.headers.authorization;
 
-    } catch (error) {
-
-        if (error.name === 'TokenExpiredError') {
+        if (
+            !authorization ||
+            !authorization.startsWith('Bearer ')
+        ) {
 
             return errorResponse(
                 res,
-                'Session expired. Please login again.',
-                'TOKEN_EXPIRED',
+                'Authentication token is required',
+                'UNAUTHORIZED',
                 401
             );
+
         }
 
-        return errorResponse(
-            res,
-            'Invalid authentication token',
-            'INVALID_TOKEN',
-            401
-        );
-    }
+        const token = authorization.slice(7).trim();
 
-    if (
-        !Number.isInteger(decoded.admin_id) ||
-        decoded.admin_id <= 0
-    ) {
-        return errorResponse(
-            res,
-            'Invalid authentication token',
-            'INVALID_TOKEN',
-            401
-        );
-    }
+        if (!token) {
 
-    try {
+            return errorResponse(
+                res,
+                'Authentication token is required',
+                'UNAUTHORIZED',
+                401
+            );
+
+        }
+
+        let decoded;
+
+        try {
+
+            decoded = jwt.verify(
+                token,
+                process.env.JWT_SECRET,
+                {
+                    algorithms: ['HS256'],
+                    issuer: 'donorconnect',
+                    audience: 'donorconnect-admin'
+                }
+            );
+
+        } catch (error) {
+
+            if (error.name === 'TokenExpiredError') {
+
+                return errorResponse(
+                    res,
+                    'Authentication token has expired',
+                    'TOKEN_EXPIRED',
+                    401
+                );
+
+            }
+
+            return errorResponse(
+                res,
+                'Invalid authentication token',
+                'INVALID_TOKEN',
+                401
+            );
+
+        }
+
+
+        // Validate token payload
+
+        if (
+            !decoded ||
+            !Number.isInteger(decoded.admin_id) ||
+            decoded.admin_id <= 0 ||
+            decoded.admin_id > 4294967295 ||
+            !Number.isSafeInteger(decoded.exp)
+        ) {
+
+            return errorResponse(
+                res,
+                'Invalid authentication token',
+                'INVALID_TOKEN',
+                401
+            );
+
+        }
+
+
+        // Check whether token has been revoked
+
+        const revoked = await isTokenRevoked(token);
+
+        if (revoked) {
+
+            return errorResponse(
+                res,
+                'Authentication token has been revoked',
+                'TOKEN_REVOKED',
+                401
+            );
+
+        }
+
+
+        // Verify administrator account
 
         const [rows] = await pool.execute(
+
             `SELECT
                 admin_id,
                 name,
                 email,
                 role,
                 status
-            FROM admins
-            WHERE admin_id = ?
-            LIMIT 1`,
+             FROM admins
+             WHERE admin_id = ?
+             LIMIT 1`,
+
             [decoded.admin_id]
+
         );
 
-        const admin = rows[0];
-
-        if (!admin || admin.status !== 'ACTIVE') {
+        if (
+            rows.length === 0 ||
+            rows[0].status !== 'ACTIVE'
+        ) {
 
             return errorResponse(
                 res,
@@ -110,56 +146,87 @@ async function authenticate(req, res, next) {
                 'UNAUTHORIZED',
                 401
             );
+
         }
 
+        const admin = rows[0];
+
+
+        // Attach administrator details
+
         req.admin = {
+
             admin_id: admin.admin_id,
+
             name: admin.name,
+
             email: admin.email,
+
             role: admin.role
+
         };
 
-        next();
+
+        // Attach verified token information for secure logout
+
+        req.auth = {
+
+            token,
+
+            expires_at: decoded.exp
+
+        };
+
+        return next();
 
     } catch (error) {
 
-        next(error);
+        return next(error);
+
     }
+
 }
 
-// ========================================
-// ROLE-BASED AUTHORIZATION
-// ========================================
+
+// Role-based authorization middleware
 
 function authorize(...allowedRoles) {
 
-    return (req, res, next) => {
+    return function (req, res, next) {
 
         if (!req.admin) {
 
             return errorResponse(
                 res,
-                'Authentication required',
+                'Authentication is required',
                 'UNAUTHORIZED',
                 401
             );
+
         }
 
         if (!allowedRoles.includes(req.admin.role)) {
 
             return errorResponse(
                 res,
-                'You do not have permission to perform this action',
+                'You do not have permission to access this resource',
                 'FORBIDDEN',
                 403
             );
+
         }
 
-        next();
+        return next();
+
     };
+
 }
 
+
 module.exports = {
+
     authenticate,
+
     authorize
+
 };

@@ -34,6 +34,15 @@ function formatValidationErrors(validation) {
 // ========================================
 
 function handleCampaignError(error, res, next) {
+    if (error.code === 'UNAPPROVED_DONATION_URL') {
+    return errorResponse(
+        res,
+        error.message,
+        error.code,
+        409
+    );
+}
+
 
     const validationErrors = [
 
