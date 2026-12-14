@@ -26,8 +26,10 @@ const donorRoutes = require('./modules/donors/donor.routes');
 
 const groupRoutes = require('./modules/groups/group.routes');
 
+const campaignRoutes = require('./modules/campaigns/campaign.routes');
+
 // ========================================
-// INITIALIZE EXPRESS APPLICATION
+// INITIALIZE EXPRESS
 // ========================================
 
 const app = express();
@@ -40,14 +42,10 @@ app.disable('x-powered-by');
 
 app.use(helmet());
 
-// ========================================
-// CORS CONFIGURATION
-// ========================================
-
 app.use(cors({
 
-    origin: process.env.FRONTEND_URL
-        || 'http://localhost:4200',
+    origin: process.env.FRONTEND_URL ||
+        'http://localhost:4200',
 
     methods: [
         'GET',
@@ -66,7 +64,7 @@ app.use(cors({
 }));
 
 // ========================================
-// REQUEST BODY MIDDLEWARE
+// REQUEST BODY PARSING
 // ========================================
 
 app.use(express.json({
@@ -85,13 +83,17 @@ app.use(express.urlencoded({
 app.get('/', (req, res) => {
 
     return successResponse(
+
         res,
+
         'Welcome to DonorConnect API',
+
         {
             application: 'DonorConnect',
             version: '1.0.0',
             status: 'Running'
         }
+
     );
 
 });
@@ -107,22 +109,31 @@ app.get('/api/health', async (req, res) => {
         await pool.query('SELECT 1');
 
         return successResponse(
+
             res,
+
             'DonorConnect backend is healthy',
+
             {
                 server: 'Running',
                 database: 'Connected',
                 timestamp: new Date().toISOString()
             }
+
         );
 
     } catch (error) {
 
         return errorResponse(
+
             res,
+
             'Database connection unavailable',
+
             'DATABASE_UNAVAILABLE',
+
             503
+
         );
 
     }
@@ -130,33 +141,16 @@ app.get('/api/health', async (req, res) => {
 });
 
 // ========================================
-// AUTHENTICATION ROUTES
+// REGISTER API ROUTES
 // ========================================
 
 app.use('/api/auth', authRoutes);
 
-// ========================================
-// DONOR MANAGEMENT ROUTES
-// ========================================
-
 app.use('/api/donors', donorRoutes);
-
-// ========================================
-// GROUP MANAGEMENT ROUTES
-// ========================================
 
 app.use('/api/groups', groupRoutes);
 
-// ========================================
-// FUTURE MODULES
-// ========================================
-
-// Campaign management
-// Message templates
-// WhatsApp integration
-// Message scheduler
-// Communication history
-// Analytics
+app.use('/api/campaigns', campaignRoutes);
 
 // ========================================
 // ERROR HANDLING
