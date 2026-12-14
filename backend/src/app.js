@@ -17,25 +17,37 @@ const {
 } = require('./middleware/error.middleware');
 
 // ========================================
-// ROUTE IMPORTS
+// IMPORT API ROUTES
 // ========================================
 
 const authRoutes = require('./modules/auth/auth.routes');
+
 const donorRoutes = require('./modules/donors/donor.routes');
+
+const groupRoutes = require('./modules/groups/group.routes');
+
+// ========================================
+// INITIALIZE EXPRESS APPLICATION
+// ========================================
 
 const app = express();
 
 app.disable('x-powered-by');
 
 // ========================================
-// MIDDLEWARE
+// SECURITY MIDDLEWARE
 // ========================================
 
 app.use(helmet());
 
+// ========================================
+// CORS CONFIGURATION
+// ========================================
+
 app.use(cors({
-    origin: process.env.FRONTEND_URL ||
-        'http://localhost:4200',
+
+    origin: process.env.FRONTEND_URL
+        || 'http://localhost:4200',
 
     methods: [
         'GET',
@@ -50,7 +62,12 @@ app.use(cors({
         'Content-Type',
         'Authorization'
     ]
+
 }));
+
+// ========================================
+// REQUEST BODY MIDDLEWARE
+// ========================================
 
 app.use(express.json({
     limit: '100kb'
@@ -62,7 +79,7 @@ app.use(express.urlencoded({
 }));
 
 // ========================================
-// ROOT API
+// ROOT ENDPOINT
 // ========================================
 
 app.get('/', (req, res) => {
@@ -76,10 +93,11 @@ app.get('/', (req, res) => {
             status: 'Running'
         }
     );
+
 });
 
 // ========================================
-// HEALTH CHECK API
+// HEALTH CHECK ENDPOINT
 // ========================================
 
 app.get('/api/health', async (req, res) => {
@@ -106,24 +124,38 @@ app.get('/api/health', async (req, res) => {
             'DATABASE_UNAVAILABLE',
             503
         );
+
     }
+
 });
 
 // ========================================
-// MODULE ROUTES
+// AUTHENTICATION ROUTES
 // ========================================
 
 app.use('/api/auth', authRoutes);
 
+// ========================================
+// DONOR MANAGEMENT ROUTES
+// ========================================
+
 app.use('/api/donors', donorRoutes);
 
-// Future modules:
-// Groups
-// Campaigns
-// Templates
-// WhatsApp
-// Scheduler
-// Communication History
+// ========================================
+// GROUP MANAGEMENT ROUTES
+// ========================================
+
+app.use('/api/groups', groupRoutes);
+
+// ========================================
+// FUTURE MODULES
+// ========================================
+
+// Campaign management
+// Message templates
+// WhatsApp integration
+// Message scheduler
+// Communication history
 // Analytics
 
 // ========================================
@@ -131,6 +163,11 @@ app.use('/api/donors', donorRoutes);
 // ========================================
 
 app.use(notFoundHandler);
+
 app.use(errorHandler);
+
+// ========================================
+// EXPORT APPLICATION
+// ========================================
 
 module.exports = app;

@@ -10,7 +10,7 @@ const {
 const router = express.Router();
 
 // ========================================
-// PROTECT DONOR ROUTES
+// AUTHENTICATION AND AUTHORIZATION
 // ========================================
 
 router.use(authenticate);
@@ -18,42 +18,61 @@ router.use(authenticate);
 router.use(authorize('ADMIN'));
 
 // ========================================
-// DONOR ROUTES
+// CREATE DONOR
 // ========================================
-
-// Register a new donor
 
 router.post(
     '/',
     donorController.createDonor
 );
 
-// Retrieve all donors
+// ========================================
+// GET ALL DONORS
+// ========================================
 
 router.get(
     '/',
     donorController.getAllDonors
 );
 
-// Retrieve individual donor details
+// ========================================
+// GET INDIVIDUAL DONOR
+// ========================================
 
 router.get(
     '/:id',
     donorController.getDonorById
 );
 
-// Update donor details
+// ========================================
+// UPDATE DONOR
+// ========================================
 
 router.put(
     '/:id',
     donorController.updateDonor
 );
 
-// Activate or deactivate donor
+// ========================================
+// UPDATE DONOR STATUS
+// ========================================
 
 router.patch(
     '/:id/status',
     donorController.updateDonorStatus
 );
+
+// ========================================
+// UPDATE DONOR CONSENT
+// ========================================
+
+router.patch(
+    '/:id/consent',
+    donorController.updateDonorConsent
+);
+
+// ========================================
+// EXPORT ROUTER
+// ========================================
 
 module.exports = router;

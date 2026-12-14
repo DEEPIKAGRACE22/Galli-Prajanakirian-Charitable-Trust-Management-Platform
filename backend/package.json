@@ -9,7 +9,9 @@
     "dev": "nodemon src/server.js",
     "test:db": "node scripts/test-database.js",
     "create-admin": "node scripts/create-admin.js",
-    "test:donors": "node tests/donor.integration.test.js"
+    "test:donors": "node tests/donor.integration.test.js",
+    "test:recipients": "node tests/recipient.integration.test.js",
+    "test:groups": "node tests/group.integration.test.js"
   },
   "keywords": [],
   "author": "",

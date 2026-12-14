@@ -162,3 +162,45 @@ module.exports = {
     donorStatusSchema,
     donorQuerySchema
 };
+const donorConsentSchema = require('zod').z.object({
+    consent_status: require('zod').z.enum([
+        'OPTED_IN',
+        'OPTED_OUT'
+    ]),
+
+    consent_source: require('zod').z.string()
+        .trim()
+        .min(5)
+        .max(150)
+        .optional(),
+
+    reconfirm_consent: require('zod').z.boolean()
+        .optional()
+
+}).strict().superRefine((data, ctx) => {
+
+    if (
+        data.consent_status === 'OPTED_IN' &&
+        !data.consent_source
+    ) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['consent_source'],
+            message: 'Consent evidence is required for opt-in'
+        });
+    }
+
+    if (
+        data.consent_status === 'OPTED_OUT' &&
+        data.reconfirm_consent !== undefined
+    ) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['reconfirm_consent'],
+            message: 'Reconfirmation applies only to opt-in'
+        });
+    }
+
+});
+
+module.exports.donorConsentSchema = donorConsentSchema;

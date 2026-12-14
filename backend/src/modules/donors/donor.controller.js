@@ -5,7 +5,8 @@ const {
     donorQuerySchema,
     donorIdSchema,
     updateDonorSchema,
-    donorStatusSchema
+    donorStatusSchema,
+    donorConsentSchema
 } = require('./donor.validation');
 
 const {
@@ -319,7 +320,113 @@ async function updateDonorStatus(req, res, next) {
         next(error);
     }
 }
+// ========================================
+// UPDATE DONOR CONSENT
+// ========================================
 
+async function updateDonorConsent(req, res, next) {
+
+    try {
+
+        const idValidation = donorIdSchema.safeParse(
+            req.params.id
+        );
+
+        if (!idValidation.success) {
+
+            return errorResponse(
+                res,
+                'Invalid donor ID',
+                'VALIDATION_ERROR',
+                400
+            );
+
+        }
+
+        const bodyValidation = donorConsentSchema.safeParse(
+            req.body
+        );
+
+        if (!bodyValidation.success) {
+
+            return errorResponse(
+                res,
+                'Invalid consent details',
+                'VALIDATION_ERROR',
+                400,
+                bodyValidation.error.issues.map(issue => ({
+                    field: issue.path.join('.'),
+                    message: issue.message
+                }))
+            );
+
+        }
+
+        const donor = await donorService.updateDonorConsent(
+            idValidation.data,
+            bodyValidation.data
+        );
+
+        if (!donor) {
+
+            return errorResponse(
+                res,
+                'Donor not found',
+                'DONOR_NOT_FOUND',
+                404
+            );
+
+        }
+
+        const message =
+            donor.consent_status === 'OPTED_IN'
+                ? 'Donor consent recorded successfully'
+                : 'Donor opted out successfully';
+
+        res.set('Cache-Control', 'no-store');
+
+        return successResponse(
+            res,
+            message,
+            { donor },
+            200
+        );
+
+    } catch (error) {
+
+        if (
+            error.code === 'CONSENT_REQUIRED' ||
+            error.code === 'INVALID_CONSENT_STATUS'
+        ) {
+
+            return errorResponse(
+                res,
+                error.message,
+                error.code,
+                400
+            );
+
+        }
+
+        if (
+            error.code === 'RECONSENT_REQUIRED' ||
+            error.code === 'FRESH_CONSENT_REQUIRED'
+        ) {
+
+            return errorResponse(
+                res,
+                error.message,
+                error.code,
+                409
+            );
+
+        }
+
+        next(error);
+
+    }
+
+}
 // ========================================
 // EXPORT CONTROLLERS
 // ========================================
@@ -329,5 +436,6 @@ module.exports = {
     getAllDonors,
     getDonorById,
     updateDonor,
-    updateDonorStatus
+    updateDonorStatus,
+    updateDonorConsent
 };

@@ -1,7 +1,7 @@
 const { pool } = require('../../config/database');
 
 // ========================================
-// DONOR RESPONSE FIELDS
+// DONOR SELECT FIELDS
 // ========================================
 
 const DONOR_FIELDS = `
@@ -22,7 +22,7 @@ const DONOR_FIELDS = `
 `;
 
 // ========================================
-// FORMAT DONOR TIMESTAMPS
+// FORMAT DONOR DATA
 // ========================================
 
 function formatDonor(donor) {
@@ -85,7 +85,8 @@ async function createDonor(data, adminId) {
     try {
 
         const [result] = await pool.execute(
-            `INSERT INTO donors (
+            `
+            INSERT INTO donors (
                 full_name,
                 mobile,
                 email,
@@ -95,7 +96,13 @@ async function createDonor(data, adminId) {
                 notes,
                 created_by
             )
-            VALUES (?, ?, ?, ?, 'PENDING', 'ACTIVE', ?, ?)`,
+            VALUES (
+                ?, ?, ?, ?,
+                'PENDING',
+                'ACTIVE',
+                ?, ?
+            )
+            `,
             [
                 full_name,
                 mobile,
@@ -106,12 +113,13 @@ async function createDonor(data, adminId) {
             ]
         );
 
-        return await getDonorById(result.insertId);
+        return await getDonorById(
+            result.insertId
+        );
 
     } catch (error) {
 
         if (error.code === 'ER_DUP_ENTRY') {
-
             throw duplicateMobileError();
         }
 
@@ -135,7 +143,10 @@ async function getAllDonors(filters) {
     } = filters;
 
     const conditions = [];
+
     const parameters = [];
+
+    // Search by name, mobile or email
 
     if (search) {
 
@@ -146,11 +157,13 @@ async function getAllDonors(filters) {
 
         const searchValue = `%${escapedSearch}%`;
 
-        conditions.push(
-            `(full_name LIKE ? ESCAPE '!'
-              OR mobile LIKE ? ESCAPE '!'
-              OR email LIKE ? ESCAPE '!')`
-        );
+        conditions.push(`
+            (
+                full_name LIKE ? ESCAPE '!'
+                OR mobile LIKE ? ESCAPE '!'
+                OR email LIKE ? ESCAPE '!'
+            )
+        `);
 
         parameters.push(
             searchValue,
@@ -159,21 +172,36 @@ async function getAllDonors(filters) {
         );
     }
 
+    // Filter by category
+
     if (category) {
 
-        conditions.push('category = ?');
+        conditions.push(
+            'category = ?'
+        );
+
         parameters.push(category);
     }
 
+    // Filter by consent status
+
     if (consent_status) {
 
-        conditions.push('consent_status = ?');
+        conditions.push(
+            'consent_status = ?'
+        );
+
         parameters.push(consent_status);
     }
 
+    // Filter by donor status
+
     if (status) {
 
-        conditions.push('status = ?');
+        conditions.push(
+            'status = ?'
+        );
+
         parameters.push(status);
     }
 
@@ -183,21 +211,31 @@ async function getAllDonors(filters) {
 
     const offset = (page - 1) * limit;
 
+    // Count matching donors
+
     const [countRows] = await pool.execute(
-        `SELECT COUNT(*) AS total
-         FROM donors
-         ${whereClause}`,
+        `
+        SELECT COUNT(*) AS total
+        FROM donors
+        ${whereClause}
+        `,
         parameters
     );
 
-    const total = Number(countRows[0].total);
+    const total = Number(
+        countRows[0].total
+    );
+
+    // Retrieve matching donors
 
     const [rows] = await pool.execute(
-        `SELECT ${DONOR_FIELDS}
-         FROM donors
-         ${whereClause}
-         ORDER BY donor_id DESC
-         LIMIT ? OFFSET ?`,
+        `
+        SELECT ${DONOR_FIELDS}
+        FROM donors
+        ${whereClause}
+        ORDER BY donor_id DESC
+        LIMIT ? OFFSET ?
+        `,
         [
             ...parameters,
             limit,
@@ -206,6 +244,7 @@ async function getAllDonors(filters) {
     );
 
     return {
+
         items: rows.map(formatDonor),
 
         pagination: {
@@ -218,21 +257,22 @@ async function getAllDonors(filters) {
 }
 
 // ========================================
-// GET INDIVIDUAL DONOR
+// GET DONOR BY ID
 // ========================================
 
 async function getDonorById(donorId) {
 
     const [rows] = await pool.execute(
-        `SELECT ${DONOR_FIELDS}
-         FROM donors
-         WHERE donor_id = ?
-         LIMIT 1`,
+        `
+        SELECT ${DONOR_FIELDS}
+        FROM donors
+        WHERE donor_id = ?
+        LIMIT 1
+        `,
         [donorId]
     );
 
     if (rows.length === 0) {
-
         return null;
     }
 
@@ -240,7 +280,7 @@ async function getDonorById(donorId) {
 }
 
 // ========================================
-// UPDATE DONOR
+// UPDATE DONOR DETAILS
 // ========================================
 
 async function updateDonor(donorId, data) {
@@ -251,11 +291,15 @@ async function updateDonor(donorId, data) {
 
         await connection.beginTransaction();
 
+        // Retrieve and lock the donor record
+
         const [existingRows] = await connection.execute(
-            `SELECT ${DONOR_FIELDS}
-             FROM donors
-             WHERE donor_id = ?
-             FOR UPDATE`,
+            `
+            SELECT ${DONOR_FIELDS}
+            FROM donors
+            WHERE donor_id = ?
+            FOR UPDATE
+            `,
             [donorId]
         );
 
@@ -268,6 +312,8 @@ async function updateDonor(donorId, data) {
 
         const existingDonor = existingRows[0];
 
+        // Only these fields can be updated directly
+
         const allowedFields = [
             'full_name',
             'mobile',
@@ -277,24 +323,34 @@ async function updateDonor(donorId, data) {
         ];
 
         const updates = [];
+
         const parameters = [];
 
         for (const field of allowedFields) {
 
             if (data[field] !== undefined) {
 
-                updates.push(`${field} = ?`);
-                parameters.push(data[field]);
+                updates.push(
+                    `${field} = ?`
+                );
+
+                parameters.push(
+                    data[field]
+                );
             }
         }
 
+        // Detect mobile number changes
+
         const mobileChanged =
-            data.mobile !== undefined &&
-            data.mobile !== existingDonor.mobile;
+            data.mobile !== undefined
+            && data.mobile !== existingDonor.mobile;
+
+        // Protect opted-out donors
 
         if (
-            mobileChanged &&
-            existingDonor.consent_status === 'OPTED_OUT'
+            mobileChanged
+            && existingDonor.consent_status === 'OPTED_OUT'
         ) {
 
             const error = new Error(
@@ -306,13 +362,28 @@ async function updateDonor(donorId, data) {
             throw error;
         }
 
+        // Consent does not transfer to a new number
+
         if (mobileChanged) {
 
-            updates.push("consent_status = 'PENDING'");
-            updates.push('consent_recorded_at = NULL');
-            updates.push('consent_source = NULL');
-            updates.push('opted_out_at = NULL');
+            updates.push(
+                "consent_status = 'PENDING'"
+            );
+
+            updates.push(
+                'consent_recorded_at = NULL'
+            );
+
+            updates.push(
+                'consent_source = NULL'
+            );
+
+            updates.push(
+                'opted_out_at = NULL'
+            );
         }
+
+        // Handle requests without changes
 
         if (updates.length === 0) {
 
@@ -323,21 +394,31 @@ async function updateDonor(donorId, data) {
 
         parameters.push(donorId);
 
+        // Update donor details
+
         await connection.execute(
-            `UPDATE donors
-             SET ${updates.join(', ')}
-             WHERE donor_id = ?`,
+            `
+            UPDATE donors
+            SET ${updates.join(', ')}
+            WHERE donor_id = ?
+            `,
             parameters
         );
 
+        // Retrieve updated donor
+
         const [updatedRows] = await connection.execute(
-            `SELECT ${DONOR_FIELDS}
-             FROM donors
-             WHERE donor_id = ?`,
+            `
+            SELECT ${DONOR_FIELDS}
+            FROM donors
+            WHERE donor_id = ?
+            `,
             [donorId]
         );
 
-        const updatedDonor = formatDonor(updatedRows[0]);
+        const updatedDonor = formatDonor(
+            updatedRows[0]
+        );
 
         await connection.commit();
 
@@ -373,10 +454,12 @@ async function updateDonorStatus(donorId, status) {
         await connection.beginTransaction();
 
         const [rows] = await connection.execute(
-            `SELECT ${DONOR_FIELDS}
-             FROM donors
-             WHERE donor_id = ?
-             FOR UPDATE`,
+            `
+            SELECT ${DONOR_FIELDS}
+            FROM donors
+            WHERE donor_id = ?
+            FOR UPDATE
+            `,
             [donorId]
         );
 
@@ -389,7 +472,7 @@ async function updateDonorStatus(donorId, status) {
 
         const existingDonor = rows[0];
 
-        // Repeated requests should not change the record
+        // Avoid unnecessary updates
 
         if (existingDonor.status === status) {
 
@@ -398,12 +481,15 @@ async function updateDonorStatus(donorId, status) {
             return formatDonor(existingDonor);
         }
 
-        // Update status without modifying consent
+        // Update only the donor status
+        // WhatsApp consent remains unchanged
 
         await connection.execute(
-            `UPDATE donors
-             SET status = ?
-             WHERE donor_id = ?`,
+            `
+            UPDATE donors
+            SET status = ?
+            WHERE donor_id = ?
+            `,
             [
                 status,
                 donorId
@@ -411,13 +497,17 @@ async function updateDonorStatus(donorId, status) {
         );
 
         const [updatedRows] = await connection.execute(
-            `SELECT ${DONOR_FIELDS}
-             FROM donors
-             WHERE donor_id = ?`,
+            `
+            SELECT ${DONOR_FIELDS}
+            FROM donors
+            WHERE donor_id = ?
+            `,
             [donorId]
         );
 
-        const donor = formatDonor(updatedRows[0]);
+        const donor = formatDonor(
+            updatedRows[0]
+        );
 
         await connection.commit();
 
@@ -436,7 +526,212 @@ async function updateDonorStatus(donorId, status) {
 }
 
 // ========================================
-// EXPORT SERVICES
+// UPDATE DONOR WHATSAPP CONSENT
+// ========================================
+
+async function updateDonorConsent(donorId, data) {
+
+    const connection = await pool.getConnection();
+
+    try {
+
+        await connection.beginTransaction();
+
+        // Retrieve and lock donor record
+
+        const [rows] = await connection.execute(
+            `
+            SELECT ${DONOR_FIELDS}
+            FROM donors
+            WHERE donor_id = ?
+            FOR UPDATE
+            `,
+            [donorId]
+        );
+
+        if (rows.length === 0) {
+
+            await connection.rollback();
+
+            return null;
+        }
+
+        const existingDonor = rows[0];
+
+        const {
+            consent_status,
+            consent_source,
+            reconfirm_consent
+        } = data;
+
+        // ========================================
+        // VALIDATE CONSENT STATUS
+        // ========================================
+
+        if (
+            consent_status !== 'OPTED_IN'
+            && consent_status !== 'OPTED_OUT'
+        ) {
+
+            const error = new Error(
+                'Invalid consent status'
+            );
+
+            error.code = 'INVALID_CONSENT_STATUS';
+
+            throw error;
+        }
+
+        // ========================================
+        // VALIDATE CONSENT EVIDENCE
+        // ========================================
+
+        if (
+            consent_status === 'OPTED_IN'
+            && (
+                typeof consent_source !== 'string'
+                || consent_source.trim().length < 5
+                || consent_source.trim().length > 150
+            )
+        ) {
+
+            const error = new Error(
+                'Valid consent evidence is required'
+            );
+
+            error.code = 'CONSENT_REQUIRED';
+
+            throw error;
+        }
+
+        // ========================================
+        // PRESERVE EXISTING CONSENT TIMESTAMPS
+        // ========================================
+
+        if (
+            existingDonor.consent_status === consent_status
+        ) {
+
+            await connection.commit();
+
+            return formatDonor(existingDonor);
+        }
+
+        // ========================================
+        // PROTECT PREVIOUSLY OPTED-OUT DONORS
+        // ========================================
+
+        if (
+            existingDonor.consent_status === 'OPTED_OUT'
+            && consent_status === 'OPTED_IN'
+        ) {
+
+            // Require explicit reconfirmation
+
+            if (reconfirm_consent !== true) {
+
+                const error = new Error(
+                    'Fresh explicit consent must be reconfirmed'
+                );
+
+                error.code = 'RECONSENT_REQUIRED';
+
+                throw error;
+            }
+
+            // Prevent reuse of previous consent source
+
+            if (
+                existingDonor.consent_source
+                && consent_source.trim().toLowerCase()
+                === existingDonor.consent_source
+                    .trim()
+                    .toLowerCase()
+            ) {
+
+                const error = new Error(
+                    'Provide new consent evidence instead of reusing the previous source'
+                );
+
+                error.code = 'FRESH_CONSENT_REQUIRED';
+
+                throw error;
+            }
+        }
+
+        // ========================================
+        // RECORD OPT-IN
+        // ========================================
+
+        if (consent_status === 'OPTED_IN') {
+
+            await connection.execute(
+                `
+                UPDATE donors
+                SET
+                    consent_status = 'OPTED_IN',
+                    consent_recorded_at = UTC_TIMESTAMP(),
+                    consent_source = ?,
+                    opted_out_at = NULL
+                WHERE donor_id = ?
+                `,
+                [
+                    consent_source.trim(),
+                    donorId
+                ]
+            );
+
+        } else {
+
+            // ========================================
+            // RECORD OPT-OUT
+            // ========================================
+
+            await connection.execute(
+                `
+                UPDATE donors
+                SET
+                    consent_status = 'OPTED_OUT',
+                    opted_out_at = UTC_TIMESTAMP()
+                WHERE donor_id = ?
+                `,
+                [donorId]
+            );
+        }
+
+        // Retrieve updated donor
+
+        const [updatedRows] = await connection.execute(
+            `
+            SELECT ${DONOR_FIELDS}
+            FROM donors
+            WHERE donor_id = ?
+            `,
+            [donorId]
+        );
+
+        const donor = formatDonor(
+            updatedRows[0]
+        );
+
+        await connection.commit();
+
+        return donor;
+
+    } catch (error) {
+
+        await connection.rollback();
+
+        throw error;
+
+    } finally {
+
+        connection.release();
+    }
+}
+
+// ========================================
+// EXPORT DONOR SERVICES
 // ========================================
 
 module.exports = {
@@ -444,5 +739,6 @@ module.exports = {
     getAllDonors,
     getDonorById,
     updateDonor,
-    updateDonorStatus
+    updateDonorStatus,
+    updateDonorConsent
 };
