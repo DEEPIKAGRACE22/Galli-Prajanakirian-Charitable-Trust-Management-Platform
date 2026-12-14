@@ -18,7 +18,8 @@
     "test:db-security": "node tests/database-security.test.js",
     "create-test-staff": "node scripts/create-test-staff.js",
     "test:rbac": "node tests/rbac.integration.test.js",
-    "test:security": "npm run test:db-security && npm run test:auth && npm run test:rbac && npm run test:campaigns"
+    "test:security": "npm run test:db-security && npm run test:auth && npm run test:rbac && npm run test:campaigns",
+    "test:all": "npm run test:db && npm run test:db-security && npm run test:auth && npm run test:rbac && npm run test:donors && npm run test:groups && npm run test:recipients && npm run test:campaigns"
   },
   "keywords": [],
   "author": "",

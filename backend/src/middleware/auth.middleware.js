@@ -2,47 +2,78 @@ const jwt = require('jsonwebtoken');
 
 const { pool } = require('../config/database');
 
-const { errorResponse } = require('../utils/response');
+const {
+    errorResponse
+} = require('../utils/response');
 
 const {
     isTokenRevoked
 } = require('../modules/auth/token.service');
 
 
-// Authentication middleware
+// ========================================
+// AUTHENTICATION MIDDLEWARE
+// ========================================
 
 async function authenticate(req, res, next) {
 
     try {
 
-        const authorization = req.headers.authorization;
+        const authHeader = req.headers.authorization;
+
+        // Check authorization header
 
         if (
-            !authorization ||
-            !authorization.startsWith('Bearer ')
+            !authHeader ||
+            !authHeader.startsWith('Bearer ')
         ) {
-
             return errorResponse(
                 res,
                 'Authentication token is required',
                 'UNAUTHORIZED',
                 401
             );
-
         }
 
-        const token = authorization.slice(7).trim();
+        const token = authHeader.slice(7).trim();
 
         if (!token) {
-
             return errorResponse(
                 res,
                 'Authentication token is required',
                 'UNAUTHORIZED',
                 401
             );
-
         }
+
+
+        // ========================================
+        // CANONICAL JWT ENCODING VALIDATION
+        // ========================================
+
+        const tokenParts = token.split('.');
+
+        const canonicalToken =
+            tokenParts.length === 3 &&
+            tokenParts.every(part =>
+                /^[A-Za-z0-9_-]+$/.test(part) &&
+                Buffer.from(part, 'base64url')
+                    .toString('base64url') === part
+            );
+
+        if (!canonicalToken) {
+            return errorResponse(
+                res,
+                'Invalid authentication token',
+                'INVALID_TOKEN',
+                401
+            );
+        }
+
+
+        // ========================================
+        // VERIFY JWT SIGNATURE
+        // ========================================
 
         let decoded;
 
@@ -81,27 +112,31 @@ async function authenticate(req, res, next) {
         }
 
 
-        // Validate token payload
+        // ========================================
+        // VALIDATE TOKEN PAYLOAD
+        // ========================================
 
         if (
             !decoded ||
+            typeof decoded !== 'object' ||
             !Number.isInteger(decoded.admin_id) ||
             decoded.admin_id <= 0 ||
             decoded.admin_id > 4294967295 ||
-            !Number.isSafeInteger(decoded.exp)
+            !Number.isSafeInteger(decoded.exp) ||
+            decoded.exp <= 0
         ) {
-
             return errorResponse(
                 res,
                 'Invalid authentication token',
                 'INVALID_TOKEN',
                 401
             );
-
         }
 
 
-        // Check whether token has been revoked
+        // ========================================
+        // CHECK TOKEN REVOCATION
+        // ========================================
 
         const revoked = await isTokenRevoked(token);
 
@@ -117,10 +152,11 @@ async function authenticate(req, res, next) {
         }
 
 
-        // Verify administrator account
+        // ========================================
+        // VERIFY ADMINISTRATOR ACCOUNT
+        // ========================================
 
         const [rows] = await pool.execute(
-
             `SELECT
                 admin_id,
                 name,
@@ -130,20 +166,15 @@ async function authenticate(req, res, next) {
              FROM admins
              WHERE admin_id = ?
              LIMIT 1`,
-
             [decoded.admin_id]
-
         );
 
-        if (
-            rows.length === 0 ||
-            rows[0].status !== 'ACTIVE'
-        ) {
+        if (rows.length === 0) {
 
             return errorResponse(
                 res,
-                'Administrator account is unavailable',
-                'UNAUTHORIZED',
+                'Invalid authentication token',
+                'INVALID_TOKEN',
                 401
             );
 
@@ -151,30 +182,35 @@ async function authenticate(req, res, next) {
 
         const admin = rows[0];
 
+        if (admin.status !== 'ACTIVE') {
 
-        // Attach administrator details
+            return errorResponse(
+                res,
+                'Account is inactive',
+                'ACCOUNT_INACTIVE',
+                401
+            );
+
+        }
+
+
+        // ========================================
+        // ATTACH VERIFIED ADMINISTRATOR DETAILS
+        // ========================================
 
         req.admin = {
-
             admin_id: admin.admin_id,
-
             name: admin.name,
-
             email: admin.email,
-
             role: admin.role
-
         };
 
 
-        // Attach verified token information for secure logout
+        // Attach verified token for secure logout
 
         req.auth = {
-
             token,
-
             expires_at: decoded.exp
-
         };
 
         return next();
@@ -188,11 +224,13 @@ async function authenticate(req, res, next) {
 }
 
 
-// Role-based authorization middleware
+// ========================================
+// ROLE-BASED AUTHORIZATION MIDDLEWARE
+// ========================================
 
 function authorize(...allowedRoles) {
 
-    return function (req, res, next) {
+    return (req, res, next) => {
 
         if (!req.admin) {
 
@@ -209,7 +247,7 @@ function authorize(...allowedRoles) {
 
             return errorResponse(
                 res,
-                'You do not have permission to access this resource',
+                'You do not have permission to perform this action',
                 'FORBIDDEN',
                 403
             );
@@ -223,10 +261,11 @@ function authorize(...allowedRoles) {
 }
 
 
+// ========================================
+// EXPORT MIDDLEWARE
+// ========================================
+
 module.exports = {
-
     authenticate,
-
     authorize
-
 };

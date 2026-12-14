@@ -4,6 +4,9 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const { rateLimit } = require('express-rate-limit');
+const {
+    auditMiddleware
+} = require('./middleware/audit.middleware');
 
 const { pool } = require('./config/database');
 
@@ -106,7 +109,7 @@ app.get('/api/health', async (req, res) => {
     }
 
 });
-
+app.use(auditMiddleware);
 app.use('/api/auth', authRoutes);
 app.use('/api/donors', donorRoutes);
 app.use('/api/groups', groupRoutes);

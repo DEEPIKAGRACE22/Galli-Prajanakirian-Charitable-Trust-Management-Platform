@@ -361,3 +361,74 @@ CREATE TABLE IF NOT EXISTS follow_ups (
 -- ============================================
 -- END OF DATABASE SCHEMA
 -- ============================================
+-- JWT token revocation
+USE donorconnect;
+
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+
+    revocation_id BIGINT UNSIGNED
+        AUTO_INCREMENT PRIMARY KEY,
+
+    token_hash CHAR(64)
+        CHARACTER SET ascii
+        COLLATE ascii_bin
+        NOT NULL UNIQUE,
+
+    admin_id INT UNSIGNED NOT NULL,
+
+    expires_at DATETIME NOT NULL,
+
+    revoked_at TIMESTAMP NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_revoked_tokens_admin
+        FOREIGN KEY (admin_id)
+        REFERENCES admins(admin_id)
+        ON DELETE CASCADE,
+
+    INDEX idx_revoked_tokens_expiry (expires_at),
+
+    INDEX idx_revoked_tokens_admin (admin_id)
+
+) ENGINE=InnoDB;
+
+-- Administrator audit logs
+USE donorconnect;
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+
+    audit_id BIGINT UNSIGNED
+        AUTO_INCREMENT PRIMARY KEY,
+
+    admin_id INT UNSIGNED NULL,
+
+    action VARCHAR(100) NOT NULL,
+
+    resource_type VARCHAR(50) NOT NULL,
+
+    resource_id INT UNSIGNED NULL,
+
+    request_method VARCHAR(10) NOT NULL,
+
+    response_status SMALLINT UNSIGNED NOT NULL,
+
+    created_at TIMESTAMP NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_audit_admin
+        FOREIGN KEY (admin_id)
+        REFERENCES admins(admin_id)
+        ON DELETE SET NULL,
+
+    INDEX idx_audit_admin (admin_id),
+
+    INDEX idx_audit_action (action),
+
+    INDEX idx_audit_created_at (created_at),
+
+    INDEX idx_audit_resource (
+        resource_type,
+        resource_id
+    )
+
+) ENGINE=InnoDB;
