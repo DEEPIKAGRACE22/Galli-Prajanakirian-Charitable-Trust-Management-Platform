@@ -1,0 +1,40 @@
+{
+  "name": "donorconnect-backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "src/server.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test:db": "node scripts/test-database.js",
+    "create-admin": "node scripts/create-admin.js",
+    "test:donors": "node tests/donor.integration.test.js",
+    "test:recipients": "node tests/recipient.integration.test.js",
+    "test:groups": "node tests/group.integration.test.js",
+    "test:campaigns": "node tests/campaign.integration.test.js",
+    "test:auth": "node tests/auth.integration.test.js",
+    "cleanup:tokens": "node scripts/cleanup-tokens.js",
+    "test:db-security": "node tests/database-security.test.js",
+    "create-test-staff": "node scripts/create-test-staff.js",
+    "test:rbac": "node tests/rbac.integration.test.js",
+    "test:security": "npm run test:db-security && npm run test:auth && npm run test:rbac && npm run test:campaigns",
+    "test:all": "npm run test:db && npm run test:db-security && npm run test:auth && npm run test:rbac && npm run test:donors && npm run test:groups && npm run test:recipients && npm run test:campaigns"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "mysql2": "^3.26.6",
+    "zod": "^4.6.7"
+  },
+  "private": true
+}
