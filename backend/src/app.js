@@ -26,7 +26,7 @@ const groupRoutes = require('./modules/groups/group.routes');
 const campaignRoutes = require('./modules/campaigns/campaign.routes');
 const communicationRoutes = require('./modules/communications/communication.routes');
 const analyticsRoutes = require('./modules/analytics/analytics.routes');
-
+const publicCampaignRoutes = require('./modules/campaigns/public-campaign.routes');
 const app = express();
 
 app.disable('x-powered-by');
@@ -118,6 +118,7 @@ app.use('/api/groups', groupRoutes);
 app.use('/api/campaigns', campaignRoutes);
 app.use('/api/communications', communicationRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/public/campaigns', publicCampaignRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
